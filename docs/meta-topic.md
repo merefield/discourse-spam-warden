@@ -37,7 +37,8 @@ Discourse Spam Warden helps staff decide which accounts need attention, explains
 * Provides an expandable dashboard on each admin user page, with a succinct saved-score explanation, a separate calculation column and evidence cards for reputation, reading, posting and moderation history. The score and breakdown boxes align at wide container sizes, and the layout stacks on smaller screens. Account actions sit directly below the Spam Warden header; methodology is expandable.
 * Adds a compact **Spam Warden** score to the admin user list. Click it to open that account's dashboard. Unchecked accounts show grey **N/A**; exempt accounts have a blue, explicitly labelled override.
 * Uses configurable, explainable scoring. Email reports contribute 8 points each (cap 60), and IP reports 3 each (cap 30), with full weight when last reported within 7 days, half within 30 days, and zero for older or undated evidence. Reading adjusts suspicion once; confirmed spam adds 85 points per post separately, with a final cap of 100. These defaults are configurable except for the fixed recency windows.
-* Offers **Observe**, **Review** and **Protect** modes, plus persistent account exemptions.
+* Shows **Related accounts** to admins, with matching registration or access IPs, independent score inputs, and current silences or suspensions. When an account independently meets the suspicion threshold, the shared IP can contribute points to accounts on that address.
+* Offers **Observe**, **Review** and **Protect** modes, persistent account exemptions, and an optional staff monitoring group.
 * Lets admins contribute independently confirmed spam back to Stop Forum Spam, with an exact-data confirmation dialog, explicit agreement, duplicate protection, delivery status and audit history. This is included in the free plugin.
 
 The percentage is a **rule-based score, not a probability of spam**. A match is evidence for consideration, not proof. No reading activity alone does not establish spam, and a zero score does not guarantee an account is safe.
@@ -52,7 +53,7 @@ The percentage is a **rule-based score, not a probability of spam**. A match is 
 
 Local activity signals alone never authorize automatic silencing. Neither do IP-only or username-only matches. Manual checks never automatically silence an account, and changing scoring weights does not relax the protection rules.
 
-Checks are asynchronous, so they cannot guarantee preventing a first spam post. Keep Discourse's existing anti-spam controls enabled. Provider outages do not authorize restrictions.
+Background checks run asynchronously. Keep Discourse's existing anti-spam controls enabled to protect against a first spam post. Provider outages cannot trigger automatic silencing.
 
 ### Settings and getting started
 
@@ -63,10 +64,12 @@ Install the plugin using the guide above, then open **Admin → Plugins → Spam
 * Choose which identifiers to look up with `spam_warden_check_email`, `spam_warden_check_ip` and `spam_warden_check_username`. Email and IP default on; username defaults off.
 * Set `spam_warden_recheck_hours` for the delayed registration recheck. It defaults to 24 hours; zero disables it.
 * Adjust reputation thresholds, point weights, reading adjustments, local signals and scan retention in the plugin settings. [Scoring documentation](https://github.com/merefield/discourse-spam-warden/blob/main/docs/external-scoring.md) explains the calculation.
+* Shared-IP scoring defaults to 15 points per account, a 30-point independent threshold and a 30-day lookback. Set `spam_warden_shared_ip_points` to zero to turn off the scoring contribution while keeping Related accounts available.
+* Select a staff-managed group in `spam_warden_monitoring_group` to request review for eligible activity regardless of account age or trust level. Observe mode records the result. In Review and Protect modes, monitoring requests staff review without adding points or automatically silencing the account.
 
 **No API key is required for reputation lookups.** Reporting spam back to Stop Forum Spam uses a separate API key and enable setting.
 
-Saved assessments retain their original scores and settings. Older records show a legacy breakdown; recheck an account to apply the new formula. Report counts are cumulative, and the latest report date does not date every report.
+Saved assessments retain their original scores and settings. Older records show a legacy breakdown; recheck an account to apply the current scoring rules. Report counts are cumulative, and the latest report date does not date every report.
 
 ### AI classifier integration
 
@@ -78,7 +81,8 @@ pending AI reviews and consolidates duplicate account reviews in a background jo
 AI classifications add no risk points and cannot authorize reports. Human-confirmed
 AI flags use the existing confirmed-spam rule and can lead to the existing account
 reporting preview, with explicit admin approval. Refresh reads saved results without
-additional model calls. See [integration details and scope](https://github.com/merefield/discourse-spam-warden/blob/main/docs/ai-integration.md).
+additional model calls. See [integration details and scope](https://github.com/merefield/discourse-spam-warden/blob/main/docs/ai-integration.md)
+and the [classifier extension interface](https://github.com/merefield/discourse-spam-warden/blob/main/docs/classifier-integration.md).
 
 ### Contributing confirmed spam
 
@@ -100,10 +104,27 @@ Reputation lookups transmit the enabled identifiers to Stop Forum Spam. Reportin
 
 Account deletion and anonymization remove the plugin's local records. Removing local data, granting an exemption or disabling reporting does not retract an external report; corrections must be handled with Stop Forum Spam.
 
-### Pro extension
+### Base and Pro
 
-The features described above are included in the free, GPLv2 plugin. An optional Pro extension is planned for advanced analysis and larger moderation workflows; its additional features are not available yet. Individual confirmed-spam reporting and its safeguards remain free.
+The free, GPLv2 Base plugin works on its own. The optional Pro extension
+installs alongside Base and adds the features in the Pro column.
 
-**[Support ongoing development on GitHub](https://github.com/sponsors/merefield)**
+| Feature | Base plugin | Pro extension |
+| --- | --- | --- |
+| Stop Forum Spam reputation checks and delayed rechecks | Included | — |
+| Account risk dashboards, admin user-list scores and exemptions | Included | — |
+| Reading activity, posting signals and staff-confirmed spam history | Included | — |
+| Shared-IP scoring and related-account evidence | Included | — |
+| Observe, Review and Protect modes, plus an optional staff monitoring group | Included | — |
+| Display and coordination of saved AI spam findings | Included | — |
+| Admin-approved reports of confirmed spam to Stop Forum Spam | Included | — |
+| System One spam detection for new users’ posts | — | Included |
+| Experimental AI-style analysis and dedicated staff reviews | — | Included |
+| Optional member flags for suspected AI-generated content and staff review history | — | Included |
 
-Classifier extensions can supply existing post assessments to the same admin-only AI findings and review reconciliation. This reporting interface does not run a classifier or add automated risk points. See [classifier integration](classifier-integration.md).
+To use [Spam Warden Pro](https://github.com/merefield/discourse-spam-warden-pro-ext),
+contact the maintainer for access to the private repository. Install it alongside
+Base and configure a TypeSafe API key to run its classifiers. Discourse AI is
+optional.
+
+[Support ongoing development on GitHub](https://github.com/sponsors/merefield).

@@ -33,9 +33,12 @@ between suspicion, confirmed spam and an action taken explicit.
   moderation history and action taken.
 - A compact Spam Warden column on the admin user list, linking directly to the expanded
   dashboard. Missing assessments show grey N/A; exemptions show a labelled blue override.
-- Configurable per-report weights and caps, one reading adjustment, and capped
-  local signals from duplicate posts, posting bursts and staff-confirmed spam posts.
-- Observe, Review and Protect modes using Discourse's existing review and moderation tools.
+- Configurable per-report weights and caps, a reading adjustment, capped posting
+  signals, and a separate contribution for staff-confirmed spam.
+- Shared-IP scoring and an admin-only Related accounts card with score explanations
+  and moderation status.
+- Observe, Review and Protect modes using Discourse's existing moderation tools,
+  with an optional staff monitoring group.
 - Admin-approved spam reporting with an exact-data confirmation dialog, duplicate
   protection, conservative delivery recovery and submission history.
 
@@ -68,10 +71,12 @@ silencing; balanced permits strong, recent email evidence alone. IP-only, userna
 and local signals never authorize automatic silencing. Manual checks never automatically
 silence. Scores do not replace these eligibility rules.
 
-Checks run asynchronously and cannot guarantee stopping a first post. Existing Discourse
-rate limits and moderation controls still apply. Provider outages never authorize a
-restriction. Automatic checks exclude staff, accounts older than seven days, trust
-levels above one and explicit exemptions; manual checks can examine older ordinary accounts.
+Background checks run asynchronously. Keep Discourse's existing rate limits and
+moderation controls in place to protect against a first spam post. Provider outages
+cannot trigger automatic silencing. Ordinary automatic checks cover accounts up to
+seven days old at trust levels 0–1. Manual checks, shared-IP refreshes and eligible
+staff monitoring activity can cover older or higher-trust accounts. Staff and
+explicitly exempt accounts are excluded from checks.
 
 ## Scoring
 
@@ -80,21 +85,70 @@ Email reports contribute 8 points each (cap 60); registration IP reports contrib
 7 days, half within 30 days, and zero beyond 30 days or without a valid date. Counts
 are cumulative; the latest report date does not date every report.
 
-Reading adjusts external and posting suspicion once, with a minimum of zero.
-Staff-confirmed spam then adds 85 points per post, unaffected by reassuring reading.
-The final score is capped at 100. Weights and caps are configurable; action rules
-remain separate. Username and AI evidence add no numeric points.
+Posting signals, shared-IP points and optional extension contributions share the
+local cap. Reading adjusts the total of external reputation and capped local points
+once, with a minimum of zero. Staff-confirmed spam then adds 85 points per post.
+The final score is capped at 100. Weights and caps are configurable. Moderation
+actions follow separate rules. Username and automated AI spam findings add no points.
 
 The account dashboard places a succinct saved-score explanation above a compact
 calculation column and separate evidence cards. It stacks on smaller screens, with
 methodology expandable and account actions directly below the Spam Warden header.
 At wide container sizes, the risk score and breakdown boxes align in one column.
-Saved assessments keep their original
-scores and weights; older records show a legacy breakdown. Recheck to apply version 8.
+Saved assessments keep their original scores and weights. Older records can show
+a legacy breakdown. Recheck an account to apply the current scoring rules.
 
 See [external scoring and upgrade details](docs/external-scoring.md),
 [reading activity](docs/engagement-assessment.md), [local signals](docs/local-signals.md)
 and [status design](docs/status-design.md).
+
+## Shared-IP account groups
+
+A shared registration or access IP adds 15 points once to every non-exempt,
+non-staff account in that direct IP group when any member independently scores
+at least 30. The suspicious member receives the same adjustment. Independent
+scores exclude both this adjustment and Stop Forum Spam IP points: related
+accounts cannot recursively make each other suspicious. The contribution shares
+the local-signals cap and never authorizes automatic silence.
+
+`spam_warden_shared_ip_points` controls the contribution (0 disables it),
+`spam_warden_shared_ip_suspicion_threshold` controls qualification, and
+`spam_warden_shared_ip_days` defaults to 30. Matches use recent registrations,
+latest observed access, and Discourse's retained IP history; that history is
+limited, not a complete access log. Only the newest recent assessment qualifies
+an account. Staff and explicitly allowed accounts neither qualify nor receive
+this factor. Ordinary checks queue batched background refreshes of direct peers,
+including older accounts. Existing accounts are evaluated as checks run; installing
+this feature does not immediately scan the entire user table. Shared-IP refreshes
+use the normal cached reputation lookup. They neither schedule further peer
+refreshes nor automatically silence users.
+The score snapshot stores counts and settings, not raw IPs. The admin-only
+Related accounts card reads current connections from core records on demand,
+with paginated account links, independent scores, connection types and expandable
+IP/date evidence. Live relationships are explicitly separate from saved score
+points. Registration, latest-address and retained-history dates are labelled;
+latest-address timestamps are account activity, not a verified IP observation.
+Refresh connections never performs an external lookup. Staff and exempt accounts
+are excluded from the list. No browser fingerprint or session token is stored.
+
+For peers that meet the independent threshold, the card lists the score inputs
+from their latest eligible scan. Current silences and suspensions are shown as
+context, alongside the last recorded sample of staff-confirmed spam posts.
+Restrictions alone add no points.
+
+## Staff monitoring group
+
+Set `spam_warden_monitoring_group` to a staff-managed Discourse group to review
+eligible public posting and moderation activity by its members, regardless of
+age or trust level. Staff, non-human accounts and allowed accounts remain exempt.
+Posts in private messages and restricted categories do not trigger a check on
+creation. The group is unset by default.
+
+Observe mode records the review decision without queuing it. Review and Protect
+mode queue the account for staff review. Monitoring adds no points and the
+monitored activity check takes no automatic moderation action. Staff can dismiss
+reviews prompted solely by group membership. Leaving the group
+removes the monitoring rule on the next check.
 
 ## AI classifier integration
 
@@ -103,7 +157,8 @@ post/review links on the account dashboard. It reuses pending AI reviews and con
 duplicate account reviews. `spam_warden_ai_integration` defaults on and works with Discourse AI or a registered classifier extension.
 AI classifications add no risk points; human-confirmed spam uses the existing rule.
 Confirmed findings link to the existing, explicitly approved account reporting preview.
-No additional LLM calls are made. See [AI integration](docs/ai-integration.md).
+Base reads saved results without making model calls. See [AI integration](docs/ai-integration.md)
+and the [classifier extension interface](docs/classifier-integration.md).
 
 ## Reporting confirmed spam
 
@@ -167,61 +222,27 @@ are mocked; tests do not submit real reports. The development repositories can b
 from `~/code` into `~/discourse/plugins`. Unrelated installed plugins may require an isolated
 test checkout to avoid dependency conflicts.
 
-## Sponsorship and Pro
+## Base and Pro
 
-All features above are free. The Pro extension currently establishes a dependency boundary;
-its advanced workflows are not implemented yet. Individual reporting and its safeguards
-remain part of the free plugin.
+The free, GPLv2 Base plugin works on its own. The optional Pro extension
+installs alongside Base and adds the features in the Pro column.
 
-[Support ongoing development](https://github.com/sponsors/merefield).
-The [Meta introduction](docs/meta-topic.md) is a ready-to-paste plugin topic draft.
+| Feature | Base plugin | Pro extension |
+| --- | --- | --- |
+| Stop Forum Spam reputation checks and delayed rechecks | Included | — |
+| Account risk dashboards, admin user-list scores and exemptions | Included | — |
+| Reading activity, posting signals and staff-confirmed spam history | Included | — |
+| Shared-IP scoring and related-account evidence | Included | — |
+| Observe, Review and Protect modes, plus an optional staff monitoring group | Included | — |
+| Display and coordination of saved AI spam findings | Included | — |
+| Admin-approved reports of confirmed spam to Stop Forum Spam | Included | — |
+| System One spam detection for new users’ posts | — | Included |
+| Experimental AI-style analysis and dedicated staff reviews | — | Included |
+| Optional member flags for suspected AI-generated content and staff review history | — | Included |
 
-Classifier extensions can supply existing post assessments to the same admin-only AI findings and review reconciliation. This reporting interface does not run a classifier or add automated risk points. See [classifier integration](docs/classifier-integration.md).
+To use [Spam Warden Pro](https://github.com/merefield/discourse-spam-warden-pro-ext),
+contact the maintainer for access to the private repository. Install it alongside
+Base and configure a TypeSafe API key to run its classifiers. Discourse AI is
+optional.
 
-### Shared-IP account groups
-
-A shared registration or access IP adds 15 points once to every non-exempt,
-non-staff account in that direct IP group when any member independently scores
-at least 30. The suspicious member receives the same adjustment. Independent
-scores exclude both this adjustment and Stop Forum Spam IP points: related
-accounts cannot recursively make each other suspicious. The contribution shares
-the local-signals cap and never authorizes automatic silence.
-
-`spam_warden_shared_ip_points` controls the contribution (0 disables it),
-`spam_warden_shared_ip_suspicion_threshold` controls qualification, and
-`spam_warden_shared_ip_days` defaults to 30. Matches use recent registrations,
-latest observed access, and Discourse's retained IP history; that history is
-limited, not a complete access log. Only the newest recent assessment qualifies
-an account. Staff and explicitly allowed accounts neither qualify nor receive
-this factor. Ordinary checks queue batched background refreshes of direct peers,
-including older accounts. Existing accounts are evaluated as checks run; installing
-this feature does not immediately scan the entire user table. Shared-IP refreshes
-use the normal cached reputation lookup. They neither schedule further peer
-refreshes nor automatically silence users.
-The score snapshot stores counts and settings, not raw IPs. The admin-only
-Related accounts card reads current connections from core records on demand,
-with paginated account links, independent scores, connection types and expandable
-IP/date evidence. Live relationships are explicitly separate from saved score
-points. Registration, latest-address and retained-history dates are labelled;
-latest-address timestamps are account activity, not a verified IP observation.
-Refresh connections never performs an external lookup. Staff and exempt accounts
-are excluded from the list. No browser fingerprint or session token is stored.
-
-For peers that meet the independent threshold, the card lists the score inputs
-from their latest eligible scan. Current silences and suspensions are shown as
-context, alongside the last recorded sample of staff-confirmed spam posts.
-Restrictions alone add no points.
-
-### Staff monitoring group
-
-Set `spam_warden_monitoring_group` to a staff-managed Discourse group to review
-eligible public posting and moderation activity by its members, regardless of
-age or trust level. Staff, non-human accounts and allowed accounts remain exempt.
-Posts in private messages and restricted categories do not trigger a check on
-creation. The group is unset by default.
-
-Observe mode records the review decision without queuing it. Review and Protect
-mode queue the account for staff review. Monitoring adds no points and the
-monitored activity check takes no automatic moderation action. Staff can dismiss
-reviews prompted solely by group membership. Leaving the group
-removes the monitoring rule on the next check.
+[Support ongoing development on GitHub](https://github.com/sponsors/merefield).
