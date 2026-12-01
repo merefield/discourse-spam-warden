@@ -11,9 +11,13 @@ class ReviewableSpamWarden < Reviewable
     @spam_warden_scan
   end
 
+  def monitoring_only?
+    !potential_spam? && payload&.dig("monitoring_only") == true
+  end
+
   def build_actions(actions, guardian, args)
     return unless pending? && guardian.is_staff? && guardian.user.human? && target && !target.staff?
-    if spam_warden_scan&.policy&.dig("assessment", "monitoring_group")
+    if monitoring_only?
       actions.add(:dismiss_monitoring) do |action|
         action.icon = "xmark"
         action.label = "spam_warden.dismiss_monitoring"
@@ -40,6 +44,7 @@ class ReviewableSpamWarden < Reviewable
   end
 
   def perform_dismiss_monitoring(_actor, _args)
+    raise UpdateConflict unless reload.pending? && monitoring_only?
     create_result(:success, :ignored)
   end
 

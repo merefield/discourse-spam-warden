@@ -6,7 +6,8 @@ module DiscourseSpamWarden
 
     def self.call(user, guardian:, after_id: 0)
       raise Discourse::InvalidAccess unless guardian.is_admin? && guardian.can_see_ip?
-      own = SharedIp.observations(user)
+      eligible = SharedIp.accounts.exists?(id: user.id)
+      own = eligible ? SharedIp.observations(user) : []
       scope = SharedIp.matches(own.map { |entry| entry[:ip] }.uniq).where.not(id: user.id)
       users =
         scope
@@ -35,7 +36,6 @@ module DiscourseSpamWarden
       threshold = SiteSetting.spam_warden_shared_ip_suspicion_threshold
       own_score = score(scans[user.id])
       saved = scans[user.id]&.policy&.dig("assessment", "shared_ip")
-      eligible = SharedIp.accounts.exists?(id: user.id)
       {
         days: SiteSetting.spam_warden_shared_ip_days,
         threshold: threshold,

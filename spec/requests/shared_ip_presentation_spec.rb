@@ -76,6 +76,26 @@ RSpec.describe DiscourseSpamWarden::AdminController do
     expect(response.parsed_body).to include("own_score" => nil, "own_qualifies" => false)
   end
 
+  it "hides related accounts when the account being viewed is excluded" do
+    staff = Fabricate(:moderator, registration_ip_address: user.ip_address)
+    DiscourseSpamWarden::Account.create!(user: user, allowed: true)
+    sign_in(admin)
+
+    [user, staff].each do |target|
+      get "/admin/plugins/discourse-spam-warden/accounts/#{target.id}/related.json"
+
+      expect(response.status).to eq(200)
+      expect(response.parsed_body).to include(
+        "eligible" => false,
+        "own_qualifies" => false,
+        "total" => 0,
+        "next_after_id" => nil,
+        "accounts" => [],
+      )
+      expect(response.body).not_to include(peer.ip_address.to_s)
+    end
+  end
+
   it "shows independent evidence and current restrictions without using them as score inputs" do
     peer.update!(suspended_till: 1.day.from_now, silenced_till: 1.day.ago)
     DiscourseSpamWarden::Scan.create!(

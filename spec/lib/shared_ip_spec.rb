@@ -87,6 +87,26 @@ RSpec.describe DiscourseSpamWarden::SharedIp do
     expect(described_class.snapshot(peer, assessment)["points"]).to eq(0)
   end
 
+  it "batches lookups across retained addresses and counts a peer sharing multiple addresses once" do
+    record(peer, assessment(email: 40))
+    initial_queries = track_sql_queries { described_class.snapshot(user, assessment) }.size
+    UserIpAddressHistory.create!(user: user, ip_address: "203.0.113.11")
+    UserIpAddressHistory.create!(user: peer, ip_address: "203.0.113.11")
+    other = Fabricate(:user, registration_ip_address: "203.0.113.11")
+    record(other, assessment)
+
+    expanded_queries =
+      track_sql_queries do
+        expect(described_class.snapshot(user, assessment)).to include(
+          "points" => 15,
+          "related_accounts" => 2,
+          "suspicious_accounts" => 1,
+        )
+      end
+
+    expect(expanded_queries.size).to be <= initial_queries
+  end
+
   it "does not propagate suspicion through an unrelated second IP group" do
     record(user, assessment(email: 40))
     peer.update!(ip_address: "203.0.113.11")

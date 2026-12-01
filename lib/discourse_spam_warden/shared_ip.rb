@@ -17,49 +17,37 @@ module DiscourseSpamWarden
         .where.not(id: Account.where(allowed: true).select(:user_id))
     end
 
-    def self.observations(user, histories: nil)
+    def self.observations(user, histories: nil, cutoff: since)
       records = []
-      if user.created_at >= since && user.registration_ip_address
+      if user.created_at >= cutoff && user.registration_ip_address
         records << {
           ip: user.registration_ip_address.to_s,
           source: "registration",
           at: user.created_at,
         }
       end
-      if user.ip_address && (user.last_seen_at || user.created_at) >= since
+      if user.ip_address && (user.last_seen_at || user.created_at) >= cutoff
         records << {
           ip: user.ip_address.to_s,
           source: "latest_access",
           at: user.last_seen_at || user.created_at,
         }
       end
-      histories ||= UserIpAddressHistory.where(user_id: user.id).where("updated_at >= ?", since)
+      histories ||= UserIpAddressHistory.where(user_id: user.id).where("updated_at >= ?", cutoff)
       histories.each do |entry|
         records << { ip: entry.ip_address.to_s, source: "retained_history", at: entry.updated_at }
       end
       records
     end
 
-    def self.addresses(user)
-      observations(user).map { |entry| entry[:ip] }.uniq
+    def self.addresses(user, cutoff: since)
+      observations(user, cutoff: cutoff).map { |entry| entry[:ip] }.uniq
     end
 
     def self.matches(addresses)
       return accounts.none if addresses.empty?
-      registration =
-        User.where(registration_ip_address: addresses).where("created_at >= ?", since).select(:id)
-      latest =
-        User
-          .where(ip_address: addresses)
-          .where("COALESCE(last_seen_at, created_at) >= ?", since)
-          .select(:id)
-      history =
-        UserIpAddressHistory
-          .where(ip_address: addresses)
-          .where("updated_at >= ?", since)
-          .select(:user_id)
       accounts.where(
-        "users.id IN (#{registration.to_sql} UNION #{latest.to_sql} UNION #{history.to_sql})",
+        "users.id IN (SELECT user_id FROM (#{matching_observations(addresses, since)}) AS observations)",
       )
     end
 
@@ -93,29 +81,30 @@ module DiscourseSpamWarden
       related = Set.new
       suspicious = Set.new
       threshold = SiteSetting.spam_warden_shared_ip_suspicion_threshold
-      addresses(user).each do |address|
-        members = matches([address])
-        next unless members.where.not(id: user.id).exists?
-        qualifying = []
-        qualifying << user.id if independent_score(assessment) >= threshold
-        # Read only the newest scan per account; older suspicion must not survive a clean recheck.
-        DB
-          .query(<<~SQL, cutoff: since)
-          SELECT users.id, latest.policy
-          FROM (#{members.where.not(id: user.id).select(:id).to_sql}) AS users
-          JOIN LATERAL (
-            SELECT policy, created_at FROM spam_warden_scans
-            WHERE user_id = users.id
-            ORDER BY created_at DESC, id DESC LIMIT 1
-          ) latest ON latest.created_at >= :cutoff
-        SQL
-          .each do |row|
-            policy = row.policy.is_a?(String) ? JSON.parse(row.policy) : row.policy
-            qualifying << row.id if independent_score(policy["assessment"]) >= threshold
-          end
-        next if qualifying.empty?
-        related.merge(members.where.not(id: user.id).pluck(:id))
-        suspicious.merge(qualifying)
+      cutoff = since
+      groups = peer_groups(user, cutoff)
+      if groups.present?
+        peer_ids = groups.values.flatten.uniq
+        qualifying_peers =
+          Scan
+            .latest_for_users(peer_ids)
+            .filter_map do |scan|
+              if scan.created_at >= cutoff &&
+                   independent_score(scan.policy["assessment"]) >= threshold
+                scan.user_id
+              end
+            end
+            .to_set
+        own_qualifies = independent_score(assessment) >= threshold
+
+        groups.each_value do |members|
+          qualifying = members.select { |peer_id| qualifying_peers.include?(peer_id) }
+          next unless own_qualifies || qualifying.any?
+
+          related.merge(members)
+          suspicious.merge(qualifying)
+          suspicious.add(user.id) if own_qualifies
+        end
       end
       if related.any?
         result = {
@@ -126,6 +115,40 @@ module DiscourseSpamWarden
       end
       result.merge("threshold" => threshold, "days" => SiteSetting.spam_warden_shared_ip_days)
     end
+
+    def self.peer_groups(user, cutoff)
+      addresses = addresses(user, cutoff: cutoff)
+      return {} if addresses.empty?
+
+      eligible_peers = accounts.where.not(id: user.id).select(:id)
+      groups = Hash.new { |hash, ip_address| hash[ip_address] = [] }
+      DB.query(<<~SQL).each { |row| groups[row.ip_address] << row.user_id }
+        SELECT observations.ip_address, observations.user_id
+        FROM (#{matching_observations(addresses, cutoff)}) AS observations
+        WHERE observations.user_id IN (#{eligible_peers.to_sql})
+      SQL
+      groups
+    end
+
+    def self.matching_observations(addresses, cutoff)
+      registration =
+        User
+          .where(registration_ip_address: addresses)
+          .where("created_at >= ?", cutoff)
+          .select("users.id AS user_id", "registration_ip_address AS ip_address")
+      latest =
+        User
+          .where(ip_address: addresses)
+          .where("COALESCE(last_seen_at, created_at) >= ?", cutoff)
+          .select("users.id AS user_id", :ip_address)
+      history =
+        UserIpAddressHistory
+          .where(ip_address: addresses)
+          .where("updated_at >= ?", cutoff)
+          .select(:user_id, :ip_address)
+      [registration, latest, history].map(&:to_sql).join(" UNION ")
+    end
+    private_class_method :peer_groups, :matching_observations
 
     def self.enqueue(user)
       return unless enabled?

@@ -44,8 +44,9 @@ reputation matches and lack of reading are signals, not proof of spam.
 
 ## Installation and setup
 
-This release requires a maintenance window, post-deployment migrations and the
-`discourse-spam-warden` plugin directory. The GitHub repository is now `merefield/discourse-spam-warden`.
+Existing installations switching to the `discourse-spam-warden` plugin
+directory should follow the [upgrade instructions](docs/rename-upgrade.md) for
+the maintenance window and post-deployment migrations.
 
 Follow [Discourse's plugin installation guide](https://meta.discourse.org/t/install-plugins-in-discourse/19157)
 using `https://github.com/merefield/discourse-spam-warden.git`. Installation or upgrade
@@ -195,7 +196,8 @@ an account. Staff and explicitly allowed accounts neither qualify nor receive
 this factor. Ordinary checks queue batched background refreshes of direct peers,
 including older accounts. Existing accounts are evaluated as checks run; installing
 this feature does not immediately scan the entire user table. Shared-IP refreshes
-use the normal cached reputation lookup and cannot automatically silence users.
+use the normal cached reputation lookup. They neither schedule further peer
+refreshes nor automatically silence users.
 The score snapshot stores counts and settings, not raw IPs. The admin-only
 Related accounts card reads current connections from core records on demand,
 with paginated account links, independent scores, connection types and expandable
@@ -221,5 +223,5 @@ creation. The group is unset by default.
 Observe mode records the review decision without queuing it. Review and Protect
 mode queue the account for staff review. Monitoring adds no points and the
 monitored activity check takes no automatic moderation action. Staff can dismiss
-the account review without exempting it from future checks. Leaving the group
+reviews prompted solely by group membership. Leaving the group
 removes the monitoring rule on the next check.

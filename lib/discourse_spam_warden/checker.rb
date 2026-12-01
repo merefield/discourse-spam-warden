@@ -22,7 +22,9 @@ module DiscourseSpamWarden
         engagement = Engagement.snapshot(user, source: source, weights: weights)
         local_signals = LocalSignals.snapshot(user, weights: weights)
         additional_evidence = AdditionalEvidence.collect(user_id: user.id, source: source)
-        previous_assessment = Scan.where(user: user).latest.first&.policy&.dig("assessment")
+        if source != "shared_ip" && SharedIp.enabled?
+          previous_assessment = Scan.where(user: user).latest.first&.policy&.dig("assessment")
+        end
         scan = nil
         user.with_lock do
           if !DiscourseSpamWarden.enabled? || !user.human? || user.staff? ||
@@ -74,12 +76,15 @@ module DiscourseSpamWarden
               error_code: result["error_code"],
             )
           if SiteSetting.spam_warden_mode != "observe" && %w[review silence].include?(decision)
+            review_payload = {
+              "scan_id" => scan.id,
+              "monitoring_only" => monitored && !evidence_requests_review,
+            }
             reviewable = ReviewableSpamWarden.pending.find_by(target: user) if monitored
-            if reviewable
-              reviewable.update!(payload: reviewable.payload.merge("scan_id" => scan.id))
-            else
-              reviewable = AiIntegration.pending_review(user)
+            if reviewable&.monitoring_only?
+              reviewable.update!(payload: review_payload, potential_spam: evidence_requests_review)
             end
+            reviewable ||= AiIntegration.pending_review(user)
             unless reviewable
               reviewable =
                 ReviewableSpamWarden.needs_review!(
@@ -88,10 +93,9 @@ module DiscourseSpamWarden
                   created_by: Discourse.system_user,
                   reviewable_by_moderator: true,
                   potential_spam: evidence_requests_review,
-                  payload: {
-                  },
+                  payload: review_payload,
                 )
-              reviewable.update!(payload: { "scan_id" => scan.id })
+              reviewable.update!(payload: review_payload, potential_spam: evidence_requests_review)
               unless reviewable.reviewable_scores.pending.exists?
                 reviewable.add_score(
                   Discourse.system_user,
@@ -111,9 +115,7 @@ module DiscourseSpamWarden
           end
         end
         assessment = scan.policy["assessment"]
-        group_changed =
-          SharedIp.independent_score(previous_assessment) != SharedIp.independent_score(assessment)
-        if (source != "shared_ip" || group_changed) &&
+        if source != "shared_ip" &&
              (
                assessment.dig("shared_ip", "points").to_i.positive? ||
                  previous_assessment&.dig("shared_ip", "points").to_i.positive?
