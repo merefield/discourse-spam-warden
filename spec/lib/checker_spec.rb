@@ -22,6 +22,75 @@ RSpec.describe DiscourseSpamWarden::Checker do
       )
     end
 
+    it "refreshes both members of a shared-IP group without reinforcing or silencing" do
+      user.update!(ip_address: "203.0.113.40", registration_ip_address: "203.0.113.40")
+      peer =
+        Fabricate(
+          :user,
+          ip_address: user.ip_address,
+          registration_ip_address: user.ip_address,
+          created_at: 8.days.ago,
+        )
+      Jobs.run_later!
+      SiteSetting.spam_warden_mode = "protect"
+      original = described_class.call(user, source: "manual")
+      expect(original.policy.dig("assessment", "calculation", "shared_ip")).to eq(15)
+      expect_not_enqueued_with(job: :spam_warden_shared_ip_refresh) do
+        Jobs::SpamWardenSharedIpRefresh.new.execute(user_id: user.id)
+      end
+      linked = DiscourseSpamWarden::Scan.where(user: peer).latest.first
+      expect(linked.source).to eq("shared_ip")
+      expect(linked.policy.dig("assessment", "calculation", "shared_ip")).to eq(15)
+      repeated = described_class.call(peer, source: "shared_ip")
+      expect(repeated.policy.dig("assessment", "score")).to eq(
+        linked.policy.dig("assessment", "score"),
+      )
+      expect(peer.reload).not_to be_silenced
+      expect(user.reload).not_to be_silenced
+    end
+
+    it "keeps the original evidence and actions when monitoring an account already in spam review" do
+      group = Fabricate(:group)
+      group.add(user)
+      SiteSetting.spam_warden_monitoring_group = group.id
+      SiteSetting.spam_warden_mode = "review"
+      original = described_class.call(user, source: "registration")
+      SiteSetting.spam_warden_check_email = false
+
+      monitored = described_class.call(user, source: "activity")
+
+      expect(monitored.reviewable_id).to eq(original.reviewable_id)
+      expect(monitored.policy.dig("assessment", "monitoring_group")).to eq(true)
+      review = original.reviewable.reload
+      expect(review.spam_warden_scan.id).to eq(original.id)
+      expect { review.perform(admin, :dismiss_monitoring) }.to raise_error(
+        Reviewable::InvalidAction,
+      )
+      expect(review.reload).to be_pending
+    end
+
+    it "removes monitoring dismissal when independent spam evidence arrives on a monitored check" do
+      group = Fabricate(:group)
+      group.add(user)
+      SiteSetting.spam_warden_monitoring_group = group.id
+      SiteSetting.spam_warden_mode = "review"
+      SiteSetting.spam_warden_check_email = false
+      original = described_class.call(user, source: "activity")
+      expect(original.reviewable).to be_monitoring_only
+
+      freeze_time 2.minutes.from_now
+      SiteSetting.spam_warden_check_email = true
+      follow_up = described_class.call(user, source: "activity")
+
+      expect(follow_up.reviewable_id).to eq(original.reviewable_id)
+      review = original.reviewable.reload
+      expect(review.spam_warden_scan.id).to eq(follow_up.id)
+      expect(review).to be_potential_spam
+      expect { review.perform(admin, :dismiss_monitoring) }.to raise_error(
+        Reviewable::InvalidAction,
+      )
+    end
+
     it "records evidence without restrictions in observe mode" do
       scan = described_class.call(user, source: "registration")
 
