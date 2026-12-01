@@ -121,6 +121,18 @@ acceptance("Spam Warden admin user list", function (needs) {
         },
       })
     );
+    server.get(
+      "/admin/plugins/discourse-spam-warden/accounts/42/related.json",
+      () =>
+        helper.response({
+          days: 30,
+          threshold: 30,
+          enabled: false,
+          eligible: true,
+          total: 0,
+          accounts: [],
+        })
+    );
     server.get("/admin/users/list/active.json", () =>
       helper.response([
         {

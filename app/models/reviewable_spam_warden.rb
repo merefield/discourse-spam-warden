@@ -5,13 +5,20 @@ class ReviewableSpamWarden < Reviewable
 
   def spam_warden_scan
     return @spam_warden_scan if defined?(@spam_warden_scan)
-    @spam_warden_scan = DiscourseSpamWarden::Scan.find_by(id: payload["scan_id"])
+    scan_id = payload&.dig("scan_id")
+    @spam_warden_scan = DiscourseSpamWarden::Scan.find_by(id: scan_id) if scan_id
     @spam_warden_scan.association(:user).target = target if @spam_warden_scan
     @spam_warden_scan
   end
 
   def build_actions(actions, guardian, args)
     return unless pending? && guardian.is_staff? && guardian.user.human? && target && !target.staff?
+    if spam_warden_scan&.policy&.dig("assessment", "monitoring_group")
+      actions.add(:dismiss_monitoring) do |action|
+        action.icon = "xmark"
+        action.label = "spam_warden.dismiss_monitoring"
+      end
+    end
     if guardian.is_admin?
       actions.add(:allow_account) do |action|
         action.icon = "user-check"
@@ -30,6 +37,10 @@ class ReviewableSpamWarden < Reviewable
         action.confirm_message = "spam_warden.confirm_message"
       end
     end
+  end
+
+  def perform_dismiss_monitoring(_actor, _args)
+    create_result(:success, :ignored)
   end
 
   def perform_allow_account(actor, _args)
@@ -89,7 +100,7 @@ end
 #
 # Indexes
 #
-#  idx_reviewables_score_desc_created_at_desc                  (score,created_at)
+#  idx_reviewables_score_desc_created_at_desc                  (score DESC,created_at DESC)
 #  index_reviewables_on_reviewable_by_group_id                 (reviewable_by_group_id)
 #  index_reviewables_on_status_and_created_at                  (status,created_at)
 #  index_reviewables_on_status_and_score                       (status,score)

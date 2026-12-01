@@ -76,6 +76,56 @@ RSpec.describe DiscourseSpamWarden::AdminController do
     expect(response.parsed_body).to include("own_score" => nil, "own_qualifies" => false)
   end
 
+  it "shows independent evidence and current restrictions without using them as score inputs" do
+    peer.update!(suspended_till: 1.day.from_now, silenced_till: 1.day.ago)
+    DiscourseSpamWarden::Scan.create!(
+      user: peer,
+      status: "checked",
+      decision: "review",
+      source: "manual",
+      evidence: {
+      },
+      policy: {
+        "assessment" => {
+          "scored" => true,
+          "monitoring_group" => true,
+          "external_scoring" => {
+            "points" => {
+              "email" => 15,
+              "ip" => 20,
+            },
+          },
+          "calculation" => {
+            "posting" => 20,
+            "reading" => -10,
+            "confirmed" => 85,
+            "shared_ip" => 15,
+          },
+          "local_signals" => {
+            "confirmed_spam_posts" => 1,
+          },
+        },
+      },
+    )
+    sign_in(admin)
+
+    get "/admin/plugins/discourse-spam-warden/accounts/#{user.id}/related.json"
+
+    expect(response.parsed_body["accounts"].sole).to include(
+      "qualifies" => true,
+      "independent_score" => 100,
+      "independent_evidence" => {
+        "email" => 15,
+        "posting" => 20,
+        "reading" => -10,
+        "confirmed" => 85,
+      },
+      "suspended" => true,
+      "silenced" => false,
+      "confirmed_spam_posts" => 1,
+    )
+  end
+
   it "paginates without losing matches and labels retained history separately" do
     peer.update!(ip_address: "203.0.113.9")
     history = UserIpAddressHistory.create!(user: peer, ip_address: user.ip_address)

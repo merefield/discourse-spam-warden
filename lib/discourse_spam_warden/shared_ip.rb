@@ -63,19 +63,28 @@ module DiscourseSpamWarden
       )
     end
 
-    def self.independent_score(assessment)
+    def self.independent_components(assessment)
       calculation = assessment&.dig("calculation")
-      return 0 unless calculation && assessment["scored"]
-      email = assessment.dig("external_scoring", "points", "email").to_f
+      return unless calculation && assessment["scored"]
+
+      {
+        email: assessment.dig("external_scoring", "points", "email").to_f,
+        posting: calculation.fetch("posting", 0),
+        additional: calculation.fetch("additional", 0),
+        reading: calculation.fetch("reading", 0),
+        confirmed: calculation.fetch("confirmed", 0),
+      }
+    end
+
+    def self.independent_score(assessment)
+      points = independent_components(assessment)
+      return 0 unless points
+
       local = [
-        calculation.fetch("posting", 0) + calculation.fetch("additional", 0),
-        calculation.fetch("local_cap", 100),
+        points[:posting] + points[:additional],
+        assessment["calculation"].fetch("local_cap", 100),
       ].min
-      [
-        100,
-        [0, email + local + calculation.fetch("reading", 0)].max +
-          calculation.fetch("confirmed", 0),
-      ].min
+      [100, [0, points[:email] + local + points[:reading]].max + points[:confirmed]].min
     end
 
     def self.snapshot(user, assessment)

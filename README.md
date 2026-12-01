@@ -204,3 +204,22 @@ points. Registration, latest-address and retained-history dates are labelled;
 latest-address timestamps are account activity, not a verified IP observation.
 Refresh connections never performs an external lookup. Staff and exempt accounts
 are excluded from the list. No browser fingerprint or session token is stored.
+
+For peers that meet the independent threshold, the card lists the score inputs
+from their latest eligible scan. Current silences and suspensions are shown as
+context, alongside the last recorded sample of staff-confirmed spam posts.
+Restrictions alone add no points.
+
+### Staff monitoring group
+
+Set `spam_warden_monitoring_group` to a staff-managed Discourse group to review
+eligible public posting and moderation activity by its members, regardless of
+age or trust level. Staff, non-human accounts and allowed accounts remain exempt.
+Posts in private messages and restricted categories do not trigger a check on
+creation. The group is unset by default.
+
+Observe mode records the review decision without queuing it. Review and Protect
+mode queue the account for staff review. Monitoring adds no points and the
+monitored activity check takes no automatic moderation action. Staff can dismiss
+the account review without exempting it from future checks. Leaving the group
+removes the monitoring rule on the next check.

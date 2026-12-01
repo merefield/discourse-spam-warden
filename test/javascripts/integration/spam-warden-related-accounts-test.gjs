@@ -76,8 +76,11 @@ module("Integration | Component | SpamWardenRelatedAccounts", function (hooks) {
             {
               id: 13,
               username: "related",
-              independent_score: null,
-              qualifies: false,
+              independent_score: 85,
+              qualifies: true,
+              independent_evidence: { email: 10, reading: -10, confirmed: 85 },
+              suspended: true,
+              confirmed_spam_posts: 1,
               connection_types: [
                 { source: "registration", peer_source: "latest_access" },
               ],
@@ -118,7 +121,19 @@ module("Integration | Component | SpamWardenRelatedAccounts", function (hooks) {
       );
     assert
       .dom(".d-table")
-      .includesText("N/A", "does not turn unknown evidence into a zero score");
+      .includesText(
+        "Staff-confirmed spam (85 pts)",
+        "explains why the peer qualifies"
+      );
+    assert
+      .dom(".d-table")
+      .includesText("Currently suspended", "shows the current restriction");
+    assert
+      .dom(".d-table")
+      .includesText(
+        "1 staff-confirmed spam post at last check",
+        "dates the moderation evidence"
+      );
     assert
       .dom("a")
       .hasAttribute(

@@ -6,7 +6,7 @@ module DiscourseSpamWarden
       DistributedMutex.synchronize("spam_warden:user:#{user.id}") do
         return if !DiscourseSpamWarden.enabled? || !user.human? || user.staff?
         return if Account.exists?(user: user, allowed: true)
-        return if source == "activity" && !SiteSetting.spam_warden_local_signals
+        return unless eligible_source?(user, source)
         if !%w[manual shared_ip].include?(source)
           previous = Scan.where(user: user, source: source).latest.first
           if source == "activity"
@@ -14,7 +14,6 @@ module DiscourseSpamWarden
           else
             return previous if previous && previous.status != "unknown"
           end
-          return if user.created_at < 7.days.ago || user.trust_level > 1
         end
 
         fields = Client.identifiers(user)
@@ -30,11 +29,8 @@ module DiscourseSpamWarden
                Account.exists?(user: user, allowed: true)
             return
           end
-          if !%w[manual shared_ip].include?(source) &&
-               (user.created_at < 7.days.ago || user.trust_level > 1)
-            return
-          end
-          return if source == "activity" && !SiteSetting.spam_warden_local_signals
+          monitored = source == "activity" && LocalSignals.monitoring_member?(user)
+          return unless eligible_source?(user, source, monitored: monitored)
           return if fields != Client.identifiers(user)
           local_signals = {
             "enabled" => false,
@@ -60,7 +56,13 @@ module DiscourseSpamWarden
             additional_evidence: additional_evidence,
             shared_ip: shared_ip,
           )
-          decision = settings["assessment"]["decision"]
+          assessment = settings["assessment"]
+          evidence_requests_review = %w[review silence].include?(assessment["decision"])
+          if monitored
+            assessment["monitoring_group"] = true
+            assessment["decision"] = "review"
+          end
+          decision = assessment["decision"]
           scan =
             Scan.create!(
               user: user,
@@ -72,7 +74,12 @@ module DiscourseSpamWarden
               error_code: result["error_code"],
             )
           if SiteSetting.spam_warden_mode != "observe" && %w[review silence].include?(decision)
-            reviewable = AiIntegration.pending_review(user)
+            reviewable = ReviewableSpamWarden.pending.find_by(target: user) if monitored
+            if reviewable
+              reviewable.update!(payload: reviewable.payload.merge("scan_id" => scan.id))
+            else
+              reviewable = AiIntegration.pending_review(user)
+            end
             unless reviewable
               reviewable =
                 ReviewableSpamWarden.needs_review!(
@@ -80,6 +87,7 @@ module DiscourseSpamWarden
                   target_created_by: user,
                   created_by: Discourse.system_user,
                   reviewable_by_moderator: true,
+                  potential_spam: evidence_requests_review,
                   payload: {
                   },
                 )
@@ -116,5 +124,18 @@ module DiscourseSpamWarden
         scan
       end
     end
+
+    def self.eligible_source?(user, source, monitored: nil)
+      case source
+      when "manual", "shared_ip"
+        true
+      when "activity"
+        monitored = LocalSignals.monitoring_member?(user) if monitored.nil?
+        LocalSignals.eligible_for_activity?(user, monitored: monitored)
+      else
+        user.created_at >= 7.days.ago && user.trust_level <= 1
+      end
+    end
+    private_class_method :eligible_source?
   end
 end

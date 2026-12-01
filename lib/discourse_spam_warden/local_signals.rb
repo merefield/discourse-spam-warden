@@ -94,11 +94,22 @@ module DiscourseSpamWarden
       }
     end
 
+    def self.monitoring_member?(user)
+      group_id = SiteSetting.spam_warden_monitoring_group.to_i
+      group_id.positive? && GroupUser.exists?(user_id: user.id, group_id: group_id)
+    end
+
+    def self.eligible_for_activity?(user, monitored: monitoring_member?(user))
+      monitored ||
+        (
+          SiteSetting.spam_warden_local_signals && user.created_at >= 7.days.ago &&
+            user.trust_level <= 1
+        )
+    end
+
     def self.enqueue(user, delay: 1.minute, attempt: 0)
-      return unless DiscourseSpamWarden.enabled? && SiteSetting.spam_warden_local_signals
-      unless user&.human? && !user.staff? && user.created_at >= 7.days.ago && user.trust_level <= 1
-        return
-      end
+      return unless DiscourseSpamWarden.enabled? && user&.human? && !user.staff?
+      return unless eligible_for_activity?(user)
       return if Account.exists?(user: user, allowed: true)
 
       ActivityQueue.enqueue(user.id, delay: delay, attempt: attempt)

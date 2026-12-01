@@ -10,7 +10,16 @@ module DiscourseSpamWarden
       scope = SharedIp.matches(own.map { |entry| entry[:ip] }.uniq).where.not(id: user.id)
       users =
         scope
-          .select(:id, :username, :created_at, :last_seen_at, :ip_address, :registration_ip_address)
+          .select(
+            :id,
+            :username,
+            :created_at,
+            :last_seen_at,
+            :ip_address,
+            :registration_ip_address,
+            :suspended_till,
+            :silenced_till,
+          )
           .where("users.id > ?", after_id)
           .order(:id)
           .limit(PAGE_SIZE + 1)
@@ -40,7 +49,10 @@ module DiscourseSpamWarden
         next_after_id: more ? users.last.id : nil,
         accounts:
           users.map do |peer|
-            peer_score = score(scans[peer.id])
+            scan = scans[peer.id]
+            peer_score = score(scan)
+            qualifies = !peer_score.nil? && peer_score >= threshold
+            assessment = scan&.policy&.dig("assessment")
             connections =
               SharedIp
                 .observations(peer, histories: histories.fetch(peer.id, []))
@@ -60,8 +72,19 @@ module DiscourseSpamWarden
               id: peer.id,
               username: peer.username,
               independent_score: peer_score,
-              qualifies: !peer_score.nil? && peer_score >= threshold,
-              checked_at: scans[peer.id]&.created_at,
+              qualifies: qualifies,
+              checked_at: scan&.created_at,
+              independent_evidence:
+                (
+                  if qualifies
+                    SharedIp.independent_components(assessment).reject { |_, points| points.zero? }
+                  else
+                    {}
+                  end
+                ),
+              suspended: peer.suspended?,
+              silenced: !!(peer[:silenced_till] && peer[:silenced_till] > Time.current),
+              confirmed_spam_posts: assessment&.dig("local_signals", "confirmed_spam_posts"),
               connection_types: connections.map { |entry| entry.slice(:source, :peer_source) }.uniq,
               connections: connections,
             }

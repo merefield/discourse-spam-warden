@@ -77,6 +77,11 @@ export default class SpamWardenEvidence extends Component {
                       (concat "spam_warden.dashboard.sources." @scan.source)
                     }}</dd></div>{{/if}}
             </dl>
+            {{#if @scan.policy.assessment.monitoring_group}}
+              <p class="spam-warden-evidence__notice">{{i18n
+                  "spam_warden.dashboard.monitoring_group"
+                }}</p>
+            {{/if}}
             {{#if @scan.error_code}}<p
                 class="spam-warden-evidence__notice"
               >{{i18n

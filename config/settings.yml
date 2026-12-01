@@ -20,6 +20,9 @@ plugins:
     default: true
   spam_warden_check_username:
     default: false
+  spam_warden_monitoring_group:
+    default: ""
+    type: group
   spam_warden_local_signals:
     default: true
   spam_warden_reading_limited_adjustment:

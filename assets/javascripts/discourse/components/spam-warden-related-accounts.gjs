@@ -11,6 +11,9 @@ import DRelativeDate from "discourse/ui-kit/d-relative-date";
 import { i18n } from "discourse-i18n";
 
 const scoreLabel = (value) => value ?? i18n("spam_warden.related.unassessed");
+const evidenceEntries = (evidence) =>
+  Object.entries(evidence ?? {}).map(([kind, points]) => ({ kind, points }));
+const hasConfirmedSpam = (count) => count > 0;
 
 export default class SpamWardenRelatedAccounts extends Component {
   @tracked data;
@@ -152,12 +155,33 @@ export default class SpamWardenRelatedAccounts extends Component {
                     {{#if account.qualifies}}<div>{{i18n
                           "spam_warden.related.qualifies"
                         }}</div>{{/if}}
+                    {{#if account.suspended}}
+                      <div>{{i18n "spam_warden.related.suspended"}}</div>
+                    {{/if}}
+                    {{#if account.silenced}}
+                      <div>{{i18n "spam_warden.related.silenced"}}</div>
+                    {{/if}}
+                    {{#if (hasConfirmedSpam account.confirmed_spam_posts)}}
+                      <div>{{i18n
+                          "spam_warden.related.confirmed_spam"
+                          count=account.confirmed_spam_posts
+                        }}</div>
+                    {{/if}}
                   </td>
                   <td class="d-table__cell --detail">
                     <div class="d-table__mobile-label">{{i18n
                         "spam_warden.related.score"
                       }}</div>
                     {{scoreLabel account.independent_score}}
+                    {{#each
+                      (evidenceEntries account.independent_evidence)
+                      as |entry|
+                    }}
+                      <div>{{i18n
+                          (concat "spam_warden.related.evidence." entry.kind)
+                          points=entry.points
+                        }}</div>
+                    {{/each}}
                     {{#if account.checked_at}}<div><DRelativeDate
                           @date={{account.checked_at}}
                         /></div>{{/if}}
