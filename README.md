@@ -240,9 +240,10 @@ installs alongside Base and adds the features in the Pro column.
 | Experimental AI-style analysis and dedicated staff reviews | — | Included |
 | Optional member flags for suspected AI-generated content and staff review history | — | Included |
 
-To use [Spam Warden Pro](https://github.com/merefield/discourse-spam-warden-pro-ext),
-contact the maintainer for access to the private repository. Install it alongside
-Base and configure a TypeSafe API key to run its classifiers. Discourse AI is
-optional.
+### How to get Pro
 
-[Support ongoing development on GitHub](https://github.com/sponsors/merefield).
+Access to Spam Warden Pro requires an active **[monthly sponsorship on GitHub](https://github.com/sponsors/merefield)**.
+
+Once you have access, install [Spam Warden Pro](https://github.com/merefield/discourse-spam-warden-pro-ext)
+from the private repository alongside the free Base plugin. Configure a TypeSafe
+API key to run the classifiers. Discourse AI is optional.
